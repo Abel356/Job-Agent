@@ -25,10 +25,24 @@ export function sortJobs(jobs:Job[],sort:string,query=''){
   return date(b)-date(a)||a.company.localeCompare(b.company)||a.position.localeCompare(b.position);
  });
 }
+const torontoDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'});
 // Date-only deadlines stay open through that day in Toronto. Ambiguous dates never expire.
 export function deadlinePassed(value:string,now=new Date()){
- if(/^\d{4}-\d{2}-\d{2}$/.test(value)){const parsed=new Date(value+'T12:00:00Z');if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==value)return false;return value<new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);}
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value)){const parsed=new Date(value+'T12:00:00Z');if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==value)return false;return value<torontoDate.format(now);}
  if(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(value))return Number.isFinite(Date.parse(value))&&Date.parse(value)<now.getTime();
  return false;
+}
+
+export const MAX_POSTING_AGE_DAYS=90;
+// Use the source's posting date, not the date we last refreshed the feed.
+export function postingAgeExceeded(value:string,now=new Date(),maxDays=MAX_POSTING_AGE_DAYS){
+ const posted=value.slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(posted))return false;
+ const postedDate=new Date(`${posted}T12:00:00Z`);
+ if(!Number.isFinite(postedDate.getTime())||postedDate.toISOString().slice(0,10)!==posted)return false;
+ const today=torontoDate.format(now);
+ const cutoff=new Date(`${today}T12:00:00Z`);
+ cutoff.setUTCDate(cutoff.getUTCDate()-maxDays);
+ return postedDate<cutoff;
 }
 

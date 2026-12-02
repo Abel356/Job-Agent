@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./job-board.css";
+import "./mobile-glass.css";
 
 export const metadata: Metadata = {
   title: "Earthwork · Tech Jobs",

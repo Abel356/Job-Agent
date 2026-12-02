@@ -10,7 +10,7 @@ for(const name of ['matching','job-facets','international','reviewed-categories'
 fs.mkdirSync(path.join(temp,'data'));fs.copyFileSync(new URL('../data/employer-groups.json',import.meta.url),path.join(temp,'data/employer-groups.json'));
 const require=createRequire(import.meta.url);
 const {decorate,classify}=require(path.join(temp,'jobs.js'));
-const {matches,sortJobs,relevance,deadlinePassed}=require(path.join(temp,'job-query.js'));
+const {matches,sortJobs,relevance,deadlinePassed,postingAgeExceeded,MAX_POSTING_AGE_DAYS}=require(path.join(temp,'job-query.js'));
 const snapshot=JSON.parse(gunzipSync(fs.readFileSync(new URL('../data/earthwork-snapshot.json.gz',import.meta.url))));
 const jobs=snapshot.jobs.filter(r=>r.active).map(r=>decorate(JSON.parse(r.data)));
 const early=jobs.filter(j=>j.international.student_tags.includes('New graduate / entry level'));
@@ -31,6 +31,12 @@ assert.equal(sortJobs([companyHit,titleHit],'Relevance','data analyst')[0],title
 const unknown={...software,posting_date:'',compensation:undefined},older={...software,posting_date:'2025-01-01',compensation:{annual_max_cad:100000}},newer={...software,posting_date:'2026-01-01',compensation:{annual_max_cad:150000}};
 assert.equal(sortJobs([unknown,newer,older],'Oldest')[0],older);assert.equal(sortJobs([unknown,older,newer],'Latest')[0],newer);assert.equal(sortJobs([unknown,older,newer],'Highest compensation')[0],newer);
 assert(!deadlinePassed('November 4'));assert(!deadlinePassed('2026-10-02',new Date('2026-10-03T02:00:00Z')),'Date-only stays open through Toronto day');assert(deadlinePassed('2026-10-02',new Date('2026-10-03T04:01:00Z')));assert(deadlinePassed('2026-10-02T12:00:00Z',new Date('2026-10-02T12:01:00Z')));
+assert.equal(MAX_POSTING_AGE_DAYS,90);
+assert(!postingAgeExceeded('2026-09-03',new Date('2026-12-03T04:59:00Z')),'A posting remains visible on its 90th Toronto day');
+assert(postingAgeExceeded('2026-09-03',new Date('2026-12-03T05:01:00Z')),'A posting expires after 90 Toronto calendar days');
+assert(!postingAgeExceeded('2026-12-01',new Date('2026-12-02T12:00:00Z')));
+assert(!postingAgeExceeded('',new Date('2026-12-02T12:00:00Z')),'Unknown dates must not be misclassified as expired');
+assert(!postingAgeExceeded('2026-02-30',new Date('2026-12-02T12:00:00Z')),'Invalid dates must not be treated as evidence of expiry');
 console.log(JSON.stringify({validated:jobs.length,finance:jobs.filter(j=>matches(j,f)).length,customer:jobs.filter(j=>matches(j,{...f,categories:['Customer Service & Success']})).length,technology:jobs.filter(j=>j.categories.includes('Technology')).length,other:jobs.filter(j=>j.categories.includes('Other')).length}));
 
 fs.rmSync(temp,{recursive:true,force:true});

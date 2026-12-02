@@ -4,7 +4,7 @@ import {storageError} from '@/lib/storage-error';
 import {db,all} from '@/lib/database';
 import {decorate,CATEGORIES} from '@/lib/jobs';
 import updater from '@/lib/updater-source';
-import {deadlinePassed} from '@/lib/job-query';
+import {deadlinePassed,postingAgeExceeded} from '@/lib/job-query';
 import {fetchSource} from '@/lib/public-fetch';
 import {updaterAuthorized} from '@/lib/auth';
 import {staticJobs,staticById,staticSettings,staticSources} from '@/lib/static-jobs';
@@ -17,11 +17,12 @@ export async function GET(req:Request){const p=path(req);if(p!=='jobs'&&p!=='sou
  if(process.env.USE_DATABASE!=='1'){
   if(p==='jobs'){
    const cursor=new URL(req.url).searchParams.get('after')||'';
-   const start=cursor?staticJobs.findIndex(j=>j.id>cursor):0;
-   const page=staticJobs.slice(start<0?staticJobs.length:start,(start<0?staticJobs.length:start)+250);
+   const visible=staticJobs.filter(j=>!deadlinePassed(j.deadline_iso||j.deadline||'')&&!postingAgeExceeded(j.posting_date||''));
+   const start=cursor?visible.findIndex(j=>j.id>cursor):0;
+   const page=visible.slice(start<0?visible.length:start,(start<0?visible.length:start)+250);
    return response({jobs:page.map(({description,...j})=>j),next_cursor:page.length===250?page.at(-1)?.id:null,...(new URL(req.url).searchParams.get('summary')==='0'?{}:{settings:staticSettings,runs:[]})});
   }
-  if(p.startsWith('job/'))return staticById.has(p.slice(4))?response(staticById.get(p.slice(4))):response({error:'Role not found'},404);
+  if(p.startsWith('job/')){const job=staticById.get(p.slice(4));return job&&!deadlinePassed(job.deadline_iso||job.deadline||'')&&!postingAgeExceeded(job.posting_date||'')?response(job):response({error:'Role not found'},404);}
   if(p==='sources')return response({sources:staticSources});
  }
  if(p==='refresh-protocol')return response({version:2,atomic_ingest:true});
@@ -31,9 +32,9 @@ export async function GET(req:Request){const p=path(req);if(p!=='jobs'&&p!=='sou
   const rows=await all<any>("SELECT id,CASE WHEN data::jsonb->'international'->>'version'='2' AND data::jsonb->'match_signals'->>'version'='2' THEN (data::jsonb - 'description')::text ELSE data END AS data,first_seen,last_seen,category_override FROM jobs WHERE active=1 AND id>? ORDER BY id LIMIT 250",[cursor]);
   const includeSummary=new URL(req.url).searchParams.get('summary')!=='0';
   const [settings,runs]=includeSummary?await Promise.all([all<any>('SELECT key,value FROM settings'),all<any>('SELECT * FROM runs ORDER BY started DESC LIMIT 12')]):[null,null];
-  return response({jobs:rows.map(rowJob).filter(j=>!deadlinePassed(j.deadline_iso||j.deadline||'')).map(({description,...j})=>j),next_cursor:rows.length===250?rows.at(-1).id:null,...(settings&&runs?{settings:Object.fromEntries(settings.map(r=>[r.key,JSON.parse(r.value)])),runs}:{})});
+  return response({jobs:rows.map(rowJob).filter(j=>!deadlinePassed(j.deadline_iso||j.deadline||'')&&!postingAgeExceeded(j.posting_date||'')).map(({description,...j})=>j),next_cursor:rows.length===250?rows.at(-1).id:null,...(settings&&runs?{settings:Object.fromEntries(settings.map(r=>[r.key,JSON.parse(r.value)])),runs}:{})});
  }
- if(p.startsWith('job/')){const r=await db().prepare('SELECT * FROM jobs WHERE id=?').bind(p.slice(4)).first<any>();return r?response(rowJob(r)):response({error:'Role not found'},404);}
+ if(p.startsWith('job/')){const r=await db().prepare('SELECT * FROM jobs WHERE id=?').bind(p.slice(4)).first<any>();const job=r?rowJob(r):null;return job&&!deadlinePassed(job.deadline_iso||job.deadline||'')&&!postingAgeExceeded(job.posting_date||'')?response(job):response({error:'Role not found'},404);}
  if(p==='sources')return response({sources:(await all<any>('SELECT * FROM sources')).map(r=>({...JSON.parse(r.data),status:r.status,checked:r.checked,error:r.error}))});
  if(p==='existing-jobs'){
   const cursor=new URL(req.url).searchParams.get('after')||'';

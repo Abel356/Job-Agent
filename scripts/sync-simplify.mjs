@@ -67,7 +67,10 @@ const jobs=active.flatMap(row=>{
   return [{id:createHash('sha256').update(`${row.source_repo}|${row.id||apply_url}`).digest('hex').slice(0,32),company:row.company_name,position:row.title,location,apply_url,source_url,source_label:row.source_label,source_repo:row.source_repo,posting_date:date,category,sponsorship_note:companyEvidence&&p.rank===3?companyEvidence.note:row.sponsorship&&row.sponsorship!=='Other'?row.sponsorship:'Not known as of now',sponsorship_evidence_url:companyEvidence&&p.rank===3?companyEvidence.url:'',priority_rank:p.rank,priority_label:p.label,tech_stack:'Not known as of now'}];
 });
 jobs.sort((a,b)=>a.priority_rank-b.priority_rank||b.posting_date.localeCompare(a.posting_date)||a.company.localeCompare(b.company));
-if(jobs.length>3000)throw Error(`Refusing unexpectedly broad Simplify import: ${jobs.length} roles`);
+// Both feeds grow throughout the recruiting season. Allow gradual growth but
+// reject a sudden expansion of the filters or an oversized combined feed.
+if(jobs.length>10000 || (prior.jobs.length>=500 && jobs.length>prior.jobs.length*2))
+  throw Error(`Refusing unexpectedly broad Simplify import: ${jobs.length} roles`);
 const comparable=x=>JSON.stringify(x.jobs.map(({posting_age,section,...job})=>job));
 if(comparable(prior)===comparable({jobs})&&!upstreamShas){console.log(`No role changes; ${jobs.length} jobs retained.`);process.exit(0);}
 writeFileSync(output,JSON.stringify({checked_at:new Date().toISOString(),source:'SimplifyJobs GitHub structured listings',...(upstreamShas?{upstream_shas:upstreamShas}:{}),jobs})+'\n');

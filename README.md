@@ -19,6 +19,16 @@ Employers can [submit a tech role](app/submit-job/page.tsx) for review. The form
 
 ## Independent refresh
 
+### Local Canadian new-grad alerts
+
+On Windows with Node 24, run `./scripts/install-job-watch.ps1` from PowerShell to register or update the daily 9 a.m. task. This uses the computer's local time. Set Windows to Eastern time for Toronto. The task runs while signed in and catches up after a missed start. Disable it in Task Scheduler under **Earthwork Canadian new-grad tech jobs**.
+
+Run `node scripts/job-watch.mjs` for a manual check. Add `--open` on Windows to open the report automatically. The script checks Simplify and public employer feeds directly without a model or API subscription. It requires a recent employer posting date and a reachable application page. Pages that hide the date or application controls behind JavaScript may be skipped. The report prioritizes Toronto and the GTA. Only new matches create or replace `work/job-watch/new-jobs.html`. Keep `work/job-watch/seen.json` to avoid repeat alerts. The local files stay outside the deployed site.
+
+Run `node scripts/verify-job-watch.mjs` to test the alert rules offline.
+
+### Website
+
 [GitHub Actions](.github/workflows/refresh-jobs.yml) runs [scripts/sync-simplify.mjs](scripts/sync-simplify.mjs) daily at **5 p.m. America/Toronto** and polls every 15 minutes between daily checks. It does not use a ChatGPT automation or the old Neon-backed all-company collector. When the normalized data changes, the workflow commits `data/simplify-jobs.json` to `main`; the existing Vercel Git integration deploys that commit. GitHub scheduled jobs may start late, so updates are eventual rather than instantaneous. The workflow needs repository Actions to be enabled and permission for GitHub Actions to write to `main`.
 
 [GitHub Actions](.github/workflows/refresh-employers.yml) also runs [scripts/sync-employers.mjs](scripts/sync-employers.mjs) daily at **5 p.m. America/Toronto**. It selects up to 100 employer boards from the Canadian tech snapshot, priority Simplify roles, and the reviewed [employer source list](data/employer-sources.json), then reads public Ashby, Greenhouse, Lever, and SmartRecruiters feeds. Add an employer board to that list as `{"name":"Company","url":"https://jobs.ashbyhq.com/company"}` after checking its identity. It keeps only technology titles in Canada, remote US roles, and US roles with sponsorship evidence. The generated `data/employer-jobs.json` is committed to `main` only when roles or source status change, which triggers the same Vercel deployment. A failed source retains its prior jobs; a missing job is removed only after two successful checks. Sudden large drops and unusually broad imports stop publication. Employer jobs take precedence over duplicate Simplify or historical listings.

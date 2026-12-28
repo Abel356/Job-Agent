@@ -6,7 +6,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 const input=process.env.EMPLOYER_INPUT_DIR;
 const output=process.env.EMPLOYER_OUTPUT||'data/employer-jobs.json';
 const prior=JSON.parse(readFileSync(output,'utf8'));
-const simplify=JSON.parse(readFileSync('data/simplify-jobs.json','utf8')).jobs;
+const simplify=JSON.parse(readFileSync(process.env.SIMPLIFY_OUTPUT||'data/simplify-jobs.json','utf8')).jobs;
 const snapshot=JSON.parse(readFileSync('data/tech-snapshot.json','utf8')).jobs;
 const evidence=JSON.parse(readFileSync('data/us-sponsor-evidence.json','utf8'));
 const MAX_SOURCES=100,MAX_JOBS=2500;
@@ -60,16 +60,20 @@ async function fetchBoard(s){
  if(!Array.isArray(rows)||rows.length>5000)throw Error('Unexpected feed size or format');
  return rows.map(j=>{
   if(s.kind==='ashby')return {title:j.title,location:[j.location,...(j.secondaryLocations||[]).map(x=>x.location)].filter(Boolean).join('; '),url:j.applyUrl||j.jobUrl,posted:j.publishedAt,description:clean(j.descriptionPlain||j.descriptionHtml),department:j.department||'',remote:j.isRemote,employment:j.employmentType||'',unlisted:j.isListed===false};
-  if(s.kind==='greenhouse')return {title:j.title,location:j.location?.name||'',url:j.absolute_url,posted:j.first_published||j.updated_at,description:clean(j.content),department:j.departments?.map(x=>x.name).join(', ')||''};
+  if(s.kind==='greenhouse')return {title:j.title,location:j.location?.name||'',url:j.absolute_url,posted:j.first_published||j.updated_at,updatedOnly:!j.first_published,description:clean(j.content),department:j.departments?.map(x=>x.name).join(', ')||''};
   return {title:j.text,location:j.categories?.allLocations?.join('; ')||j.categories?.location||'',url:j.hostedUrl,posted:j.createdAt?new Date(j.createdAt).toISOString():'',description:clean(j.descriptionPlain||j.description),department:j.categories?.department||'',remote:j.workplaceType==='remote',employment:j.categories?.commitment||''};
  });
 }
 function normalize(j,s,checked){
  const title=clean(j.title),location=clean(j.location),description=clean(j.description),url=j.url;
- if(j.unlisted||!isTech(title)||!key(url))return null;
+ if(j.unlisted||!key(url))return null;
+ if(process.env.JOB_WATCH_OUTPUT){
+  if(j.updatedOnly)return null;
+ }else if(!isTech(title))return null;
  const safeLocation=location.replace(/\b(?:Vancouver,? (?:WA|Washington)|Ontario,? (?:CA|California|OH|Ohio)|Waterloo,? (?:IA|Iowa)|Ottawa,? (?:IL|Illinois|KS|Kansas)|Toronto,? (?:OH|Ohio))\b/gi,'');
  const canada=CANADA.test(safeLocation),us=US.test(location),remote=Boolean(j.remote)||/\bremote\b/i.test(location);
  if(!canada&&!us)return null;
+ if(process.env.JOB_WATCH_OUTPUT&&!canada)return null;
  const companyEvidence=evidence[s.name.toLowerCase().trim()];
  const offer=/\b(?:visa|h-?1b|work authorization) sponsorship (?:is |will be |may be )?(?:available|provided|offered)\b/i.test(description)&&!/\b(?:no|not|without) (?:visa|work authorization) sponsorship\b/i.test(description);
  const denied=/\b(?:no|not|without) (?:visa|work authorization) sponsorship\b|\bmust (?:already )?be (?:legally )?authorized to work in the (?:US|United States) without sponsorship\b/i.test(description);
@@ -94,6 +98,15 @@ async function worker(){while(next<selected.length){const s=selected[next++],che
  results.push({source:{...s,status:'Checked',checked,error:''},jobs:found,unlisted:new Set(raw.filter(j=>j.unlisted).map(j=>key(j.url)))});
  }catch(e){results.push({source:{...s,status:'Check incomplete',checked,error:String(e.message||e).slice(0,140)},jobs:null});}}}
 await Promise.all(Array.from({length:Math.min(6,selected.length)},worker));
+// The local watch only consumes live results, including junior QA and BI
+// titles outside the site's general technology filter.
+if(process.env.JOB_WATCH_OUTPUT){
+ const live=results.filter(r=>r.jobs);
+ if(!live.length)throw Error('No employer feeds reachable');
+ writeFileSync(process.env.JOB_WATCH_OUTPUT,JSON.stringify(live.flatMap(r=>r.jobs)));
+ console.log(`Employer feeds: ${live.length}/${selected.length} checked.`);
+ process.exit(0);
+}
 const finalSources=results.map(r=>r.source).sort((a,b)=>a.name.localeCompare(b.name));
 const jobs=[];
 for(const result of results){const seen=new Set();if(result.jobs){for(const job of result.jobs){seen.add(job.id);jobs.push({...job,missing_count:0});}}
